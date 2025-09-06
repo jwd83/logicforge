@@ -14,8 +14,14 @@ const Canvas: React.FC = () => {
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [viewOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState<Position | null>(null);
-  const [dragStartPositions, setDragStartPositions] = useState<{[id: string]: Position}>({});
+  // Ref to hold current drag state for pointer-based dragging
+  const dragRef = useRef<{
+    pointerId?: number;
+    dragStartWorld?: Position | null;
+    dragStartPositions?: { [id: string]: Position };
+    draggedComponentIds?: string[];
+  }>({});
+  const lastDragEndRef = useRef<number>(0);
   const [hoveredPin, setHoveredPin] = useState<{componentId: string, pinId: string} | null>(null);
   const [hoveredDragHandle, setHoveredDragHandle] = useState<string | null>(null);
 
@@ -95,207 +101,116 @@ const Canvas: React.FC = () => {
     };
   }, [viewOffset]);
 
-  // Handle mouse down
-  const handleMouseDown = (e: React.MouseEvent) => {
-    // Prevent default drag behavior
+  // Pointer-based handlers for drag and hover
+  const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
-
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
+    const screenPos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
-    const screenPos = {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
-
-    // Check if clicking on a pin first
+    // Check pins
     let clickedPin = null;
     let clickedComponent = null;
-
     for (const comp of currentCircuit.components) {
       const screenCompPos = worldToScreen(comp.position);
       for (const pin of comp.pins) {
-        const pinScreenPos = {
-          x: screenCompPos.x + pin.position.x,
-          y: screenCompPos.y + pin.position.y,
-        };
-        const distance = Math.sqrt(
-          Math.pow(screenPos.x - pinScreenPos.x, 2) +
-          Math.pow(screenPos.y - pinScreenPos.y, 2)
-        );
-        if (distance <= 10) { // Pin click radius
-          clickedPin = pin;
-          clickedComponent = comp;
-          break;
-        }
+        const pinScreenPos = { x: screenCompPos.x + pin.position.x, y: screenCompPos.y + pin.position.y };
+        const distance = Math.hypot(screenPos.x - pinScreenPos.x, screenPos.y - pinScreenPos.y);
+        if (distance <= 10) { clickedPin = pin; clickedComponent = comp; break; }
       }
       if (clickedPin) break;
     }
 
     if (clickedPin && clickedComponent) {
-      // Handle pin clicking for wire drawing
       if (isDrawingWire && wireStart) {
-        // Only connect if it's a different pin and compatible
         if (wireStart.componentId !== clickedComponent.id) {
-          const startPin = currentCircuit.components
-            .find(c => c.id === wireStart.componentId)
-            ?.pins.find(p => p.id === wireStart.pinId);
+          const startPin = currentCircuit.components.find(c => c.id === wireStart.componentId)?.pins.find(p => p.id === wireStart.pinId);
+          if (startPin && startPin.isInput !== clickedPin.isInput) endWireDrawing(clickedComponent.id, clickedPin.id);
+          else cancelWireDrawing();
+        } else cancelWireDrawing();
+      } else if (!clickedPin.isInput) startWireDrawing(clickedComponent.id, clickedPin.id);
+      return;
+    }
 
-          if (startPin && startPin.isInput !== clickedPin.isInput) {
-            endWireDrawing(clickedComponent.id, clickedPin.id);
-          } else {
-            cancelWireDrawing();
-          }
-        } else {
-          cancelWireDrawing();
-        }
-      } else if (!clickedPin.isInput) {
-        // Start wire drawing from output pin
-        startWireDrawing(clickedComponent.id, clickedPin.id);
-      }
+    // Component or drag-handle click
+    const clickedComp = currentCircuit.components.find(comp => {
+      const s = worldToScreen(comp.position);
+      return screenPos.x >= s.x && screenPos.x <= s.x + comp.width && screenPos.y >= s.y && screenPos.y <= s.y + comp.height;
+    });
+
+    if (!clickedComp) { clearSelection(); cancelWireDrawing(); return; }
+
+    const sPos = worldToScreen(clickedComp.position);
+    const dragHandleArea = { x: sPos.x - 20, y: sPos.y + 4, width: 20, height: 20 };
+    const isDragHandle = screenPos.x >= dragHandleArea.x && screenPos.x <= dragHandleArea.x + dragHandleArea.width && screenPos.y >= dragHandleArea.y && screenPos.y <= dragHandleArea.y + dragHandleArea.height;
+
+    if (isDragHandle) {
+      clearSelection(); selectComponent(clickedComp.id);
+      setIsDragging(true); setDraggedComponentIds([clickedComp.id]);
+      const worldStart = screenToWorld(screenPos);
+      dragRef.current = { pointerId: e.pointerId, dragStartWorld: worldStart, dragStartPositions: { [clickedComp.id]: { ...clickedComp.position } }, draggedComponentIds: [clickedComp.id] };
+      try { (e.target as Element).setPointerCapture(e.pointerId); } catch {}
+      return;
     } else {
-      // Check if clicking on a component body or drag handle
-      const clickedComponent = currentCircuit.components.find(comp => {
-        const screenCompPos = worldToScreen(comp.position);
-        return (
-          screenPos.x >= screenCompPos.x &&
-          screenPos.x <= screenCompPos.x + comp.width &&
-          screenPos.y >= screenCompPos.y &&
-          screenPos.y <= screenCompPos.y + comp.height
-        );
-      });
-
-      if (clickedComponent) {
-        const screenCompPos = worldToScreen(clickedComponent.position);
-        const dragHandleArea = {
-          x: screenCompPos.x - 20, // 16px to the left, plus 4px padding
-          y: screenCompPos.y + 4,
-          width: 20,
-          height: 20
-        };
-
-        const isDragHandle = (
-          screenPos.x >= dragHandleArea.x &&
-          screenPos.x <= dragHandleArea.x + dragHandleArea.width &&
-          screenPos.y >= dragHandleArea.y &&
-          screenPos.y <= dragHandleArea.y + dragHandleArea.height
-        );
-
-        if (isDragHandle) {
-          clearSelection();
-          selectComponent(clickedComponent.id);
-          setIsDragging(true);
-          setDragStart(screenPos);
-          setDraggedComponentIds([clickedComponent.id]);
-          // Store the original position(s) for accurate dragging
-          setDragStartPositions({
-            [clickedComponent.id]: { ...clickedComponent.position }
-          });
-        } else {
-          clearSelection();
-          selectComponent(clickedComponent.id);
-        }
-      } else {
-        clearSelection();
-        cancelWireDrawing();
-      }
+      clearSelection(); selectComponent(clickedComp.id); return;
     }
   };
 
-  // Handle mouse move
-  const handleMouseMove = (e: React.MouseEvent) => {
+  const handlePointerMove = (e: React.PointerEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
+    const screenPos = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
-    const screenPos = {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
-
-    // Check for pin hover
-    let foundPin = null;
+    // Hover detection
+    let foundPin = null as any;
     for (const comp of currentCircuit.components) {
       const screenCompPos = worldToScreen(comp.position);
       for (const pin of comp.pins) {
-        const pinScreenPos = {
-          x: screenCompPos.x + pin.position.x,
-          y: screenCompPos.y + pin.position.y,
-        };
-        const distance = Math.sqrt(
-          Math.pow(screenPos.x - pinScreenPos.x, 2) +
-          Math.pow(screenPos.y - pinScreenPos.y, 2)
-        );
-        if (distance <= 12) { // Slightly larger hover radius
-          foundPin = { componentId: comp.id, pinId: pin.id };
-          break;
-        }
+        const pinScreenPos = { x: screenCompPos.x + pin.position.x, y: screenCompPos.y + pin.position.y };
+        if (Math.hypot(screenPos.x - pinScreenPos.x, screenPos.y - pinScreenPos.y) <= 12) { foundPin = { componentId: comp.id, pinId: pin.id }; break; }
       }
       if (foundPin) break;
     }
     setHoveredPin(foundPin);
 
-    // Check for drag handle hover (match mouseDown area)
-    let foundDragHandle = null;
+    let foundDragHandle: string | null = null;
     for (const comp of currentCircuit.components) {
       const screenCompPos = worldToScreen(comp.position);
-      const dragHandleArea = {
-        x: screenCompPos.x - 20, // match mouseDown
-        y: screenCompPos.y + 4,
-        width: 20,
-        height: 20
-      };
-      if (
-        screenPos.x >= dragHandleArea.x &&
-        screenPos.x <= dragHandleArea.x + dragHandleArea.width &&
-        screenPos.y >= dragHandleArea.y &&
-        screenPos.y <= dragHandleArea.y + dragHandleArea.height
-      ) {
-        foundDragHandle = comp.id;
-        break;
-      }
+      const dh = { x: screenCompPos.x - 20, y: screenCompPos.y + 4, width: 20, height: 20 };
+      if (screenPos.x >= dh.x && screenPos.x <= dh.x + dh.width && screenPos.y >= dh.y && screenPos.y <= dh.y + dh.height) { foundDragHandle = comp.id; break; }
     }
     setHoveredDragHandle(foundDragHandle);
 
-    if (isDragging && draggedComponentIds.length > 0 && dragStart) {
-      // Calculate delta from original dragStart
-      const delta = {
-        x: screenPos.x - dragStart.x,
-        y: screenPos.y - dragStart.y,
-      };
-      // Move only the dragged components (no snap during drag)
-      draggedComponentIds.forEach(componentId => {
-        const startPos = dragStartPositions[componentId];
-        if (startPos) {
-          const newPos = {
-            x: startPos.x + delta.x,
-            y: startPos.y + delta.y,
-          };
-          updateComponentPosition(componentId, newPos);
-        }
+    const dr = dragRef.current;
+    if (dr && dr.pointerId === e.pointerId && dr.dragStartWorld && dr.draggedComponentIds && dr.dragStartPositions) {
+      const worldPos = screenToWorld(screenPos);
+      const delta = { x: worldPos.x - dr.dragStartWorld.x, y: worldPos.y - dr.dragStartWorld.y };
+      dr.draggedComponentIds.forEach(componentId => {
+        const startPos = dr.dragStartPositions![componentId];
+        if (startPos) updateComponentPosition(componentId, { x: startPos.x + delta.x, y: startPos.y + delta.y });
       });
     }
   };
 
-  // Handle mouse up
-  const handleMouseUp = () => {
-    // Snap to grid on drop
-    if (draggedComponentIds.length > 0) {
-      draggedComponentIds.forEach(componentId => {
-        const component = currentCircuit.components.find(c => c.id === componentId);
-        if (component) {
-          const snapped = snapToGrid(component.position);
-          updateComponentPosition(componentId, snapped);
-        }
-      });
+  const handlePointerUp = (e: React.PointerEvent) => {
+    const dr = dragRef.current;
+    if (dr && dr.pointerId === e.pointerId) {
+      if (dr.draggedComponentIds) {
+        dr.draggedComponentIds.forEach(componentId => {
+          const component = currentCircuit.components.find(c => c.id === componentId);
+          if (component) updateComponentPosition(componentId, snapToGrid(component.position));
+        });
+      }
+      try { (e.target as Element).releasePointerCapture(e.pointerId); } catch {}
+      setIsDragging(false); setDraggedComponentIds([]); dragRef.current = {};
+      lastDragEndRef.current = Date.now();
     }
-  setIsDragging(false);
-  setDragStart(null);
-  setDraggedComponentIds([]);
-  setDragStartPositions({});
   };
 
   // Handle double click to add component
   const handleDoubleClick = (e: React.MouseEvent) => {
+  // Ignore double-clicks immediately after a drag
+  if (Date.now() - lastDragEndRef.current < 300) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
 
@@ -393,6 +308,9 @@ const Canvas: React.FC = () => {
     return () => window.removeEventListener('mousemove', handleMouseMove);
   }, []);
 
+  // No-op cleanup needed for pointer-based handlers; pointer capture handles cleanup on pointerup
+  useEffect(() => () => {}, []);
+
   return (
     <canvas
       ref={canvasRef}
@@ -404,11 +322,11 @@ const Canvas: React.FC = () => {
         hoveredDragHandle ? 'cursor-grab' :
         'cursor-crosshair'
       }`}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onDoubleClick={handleDoubleClick}
-      onMouseLeave={handleMouseUp}
+  onPointerDown={handlePointerDown}
+  onPointerMove={handlePointerMove}
+  onPointerUp={handlePointerUp}
+  onDoubleClick={handleDoubleClick}
+  onPointerLeave={handlePointerUp}
     />
   );
 };
