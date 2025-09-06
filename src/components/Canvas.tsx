@@ -15,6 +15,7 @@ const Canvas: React.FC = () => {
   const [viewOffset] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState<Position | null>(null);
+  const [dragStartPositions, setDragStartPositions] = useState<{[id: string]: Position}>({});
   const [hoveredPin, setHoveredPin] = useState<{componentId: string, pinId: string} | null>(null);
   const [hoveredDragHandle, setHoveredDragHandle] = useState<string | null>(null);
 
@@ -186,6 +187,10 @@ const Canvas: React.FC = () => {
           setIsDragging(true);
           setDragStart(screenPos);
           setDraggedComponentIds([clickedComponent.id]);
+          // Store the original position(s) for accurate dragging
+          setDragStartPositions({
+            [clickedComponent.id]: { ...clickedComponent.position }
+          });
         } else {
           clearSelection();
           selectComponent(clickedComponent.id);
@@ -229,17 +234,16 @@ const Canvas: React.FC = () => {
     }
     setHoveredPin(foundPin);
 
-    // Check for drag handle hover
+    // Check for drag handle hover (match mouseDown area)
     let foundDragHandle = null;
     for (const comp of currentCircuit.components) {
       const screenCompPos = worldToScreen(comp.position);
       const dragHandleArea = {
-        x: screenCompPos.x + 4,
+        x: screenCompPos.x - 20, // match mouseDown
         y: screenCompPos.y + 4,
         width: 20,
         height: 20
       };
-
       if (
         screenPos.x >= dragHandleArea.x &&
         screenPos.x <= dragHandleArea.x + dragHandleArea.width &&
@@ -258,26 +262,36 @@ const Canvas: React.FC = () => {
         x: screenPos.x - dragStart.x,
         y: screenPos.y - dragStart.y,
       };
-      // Move only the dragged components
+      // Move only the dragged components (no snap during drag)
       draggedComponentIds.forEach(componentId => {
-        const component = currentCircuit.components.find(c => c.id === componentId);
-        if (component) {
-          const newPos = snapToGrid({
-            x: component.position.x + delta.x,
-            y: component.position.y + delta.y,
-          });
+        const startPos = dragStartPositions[componentId];
+        if (startPos) {
+          const newPos = {
+            x: startPos.x + delta.x,
+            y: startPos.y + delta.y,
+          };
           updateComponentPosition(componentId, newPos);
         }
       });
-      // Do NOT update dragStart, keep original for smooth movement
     }
   };
 
   // Handle mouse up
   const handleMouseUp = () => {
+    // Snap to grid on drop
+    if (draggedComponentIds.length > 0) {
+      draggedComponentIds.forEach(componentId => {
+        const component = currentCircuit.components.find(c => c.id === componentId);
+        if (component) {
+          const snapped = snapToGrid(component.position);
+          updateComponentPosition(componentId, snapped);
+        }
+      });
+    }
   setIsDragging(false);
   setDragStart(null);
   setDraggedComponentIds([]);
+  setDragStartPositions({});
   };
 
   // Handle double click to add component
@@ -314,7 +328,16 @@ const Canvas: React.FC = () => {
     currentCircuit.components.forEach(component => {
       const isHovered = hoveredPin?.componentId === component.id;
       const isDragHandleHovered = hoveredDragHandle === component.id;
-      ComponentRenderer.render(ctx, component, worldToScreen, selectedComponents.includes(component.id), isHovered, isDragHandleHovered);
+      // Highlight dragged component visually
+      const isBeingDragged = draggedComponentIds.includes(component.id);
+      ComponentRenderer.render(
+        ctx,
+        component,
+        worldToScreen,
+        selectedComponents.includes(component.id) || isBeingDragged,
+        isHovered,
+        isDragHandleHovered
+      );
     });
 
     // Draw wires
@@ -357,7 +380,7 @@ const Canvas: React.FC = () => {
         }
       }
     }
-  }, [currentCircuit, selectedComponents, isDrawingWire, wireStart, canvasSize, viewOffset, worldToScreen, drawGrid, hoveredPin, hoveredDragHandle]);
+  }, [currentCircuit, selectedComponents, isDrawingWire, wireStart, canvasSize, viewOffset, worldToScreen, drawGrid, hoveredPin, hoveredDragHandle, draggedComponentIds]);
 
   // Track mouse position for wire drawing
   useEffect(() => {
