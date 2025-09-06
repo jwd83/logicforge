@@ -8,6 +8,8 @@ const GRID_SIZE = 20;
 const SNAP_TO_GRID = true;
 
 const Canvas: React.FC = () => {
+  // Track which components are being dragged
+  const [draggedComponentIds, setDraggedComponentIds] = useState<string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [viewOffset] = useState({ x: 0, y: 0 });
@@ -178,17 +180,13 @@ const Canvas: React.FC = () => {
           screenPos.y <= dragHandleArea.y + dragHandleArea.height
         );
 
-        if (isDragHandle || e.ctrlKey || e.metaKey) {
-          if (e.ctrlKey || e.metaKey) {
-            selectComponent(clickedComponent.id);
-          } else {
-            clearSelection();
-            selectComponent(clickedComponent.id);
-          }
+        if (isDragHandle) {
+          clearSelection();
+          selectComponent(clickedComponent.id);
           setIsDragging(true);
           setDragStart(screenPos);
+          setDraggedComponentIds([clickedComponent.id]);
         } else {
-          // Just select without dragging
           clearSelection();
           selectComponent(clickedComponent.id);
         }
@@ -254,14 +252,14 @@ const Canvas: React.FC = () => {
     }
     setHoveredDragHandle(foundDragHandle);
 
-    if (isDragging && selectedComponents.length > 0 && dragStart) {
+    if (isDragging && draggedComponentIds.length > 0 && dragStart) {
+      // Calculate delta from original dragStart
       const delta = {
         x: screenPos.x - dragStart.x,
         y: screenPos.y - dragStart.y,
       };
-
-      // Update selected components
-      selectedComponents.forEach(componentId => {
+      // Move only the dragged components
+      draggedComponentIds.forEach(componentId => {
         const component = currentCircuit.components.find(c => c.id === componentId);
         if (component) {
           const newPos = snapToGrid({
@@ -271,15 +269,15 @@ const Canvas: React.FC = () => {
           updateComponentPosition(componentId, newPos);
         }
       });
-
-      setDragStart(screenPos);
+      // Do NOT update dragStart, keep original for smooth movement
     }
   };
 
   // Handle mouse up
   const handleMouseUp = () => {
-    setIsDragging(false);
-    setDragStart(null);
+  setIsDragging(false);
+  setDragStart(null);
+  setDraggedComponentIds([]);
   };
 
   // Handle double click to add component
@@ -378,8 +376,9 @@ const Canvas: React.FC = () => {
       width={canvasSize.width}
       height={canvasSize.height}
       className={`w-full h-full ${
+        isDragging ? 'cursor-grabbing' :
         hoveredPin ? 'cursor-pointer' :
-        hoveredDragHandle ? 'cursor-move' :
+        hoveredDragHandle ? 'cursor-grab' :
         'cursor-crosshair'
       }`}
       onMouseDown={handleMouseDown}
