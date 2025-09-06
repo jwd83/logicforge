@@ -15,7 +15,7 @@ const Canvas: React.FC = () => {
   const [dragStart, setDragStart] = useState<Position | null>(null);
   const [hoveredPin, setHoveredPin] = useState<{componentId: string, pinId: string} | null>(null);
   const [hoveredDragHandle, setHoveredDragHandle] = useState<string | null>(null);
-  
+
   const {
     currentCircuit,
     selectedComponents,
@@ -48,17 +48,17 @@ const Canvas: React.FC = () => {
   const drawGrid = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.strokeStyle = '#333333';
     ctx.lineWidth = 1;
-    
+
     const startX = viewOffset.x % GRID_SIZE;
     const startY = viewOffset.y % GRID_SIZE;
-    
+
     for (let x = startX; x < canvasSize.width; x += GRID_SIZE) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, canvasSize.height);
       ctx.stroke();
     }
-    
+
     for (let y = startY; y < canvasSize.height; y += GRID_SIZE) {
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -96,7 +96,7 @@ const Canvas: React.FC = () => {
   const handleMouseDown = (e: React.MouseEvent) => {
     // Prevent default drag behavior
     e.preventDefault();
-    
+
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
 
@@ -108,7 +108,7 @@ const Canvas: React.FC = () => {
     // Check if clicking on a pin first
     let clickedPin = null;
     let clickedComponent = null;
-    
+
     for (const comp of currentCircuit.components) {
       const screenCompPos = worldToScreen(comp.position);
       for (const pin of comp.pins) {
@@ -117,7 +117,7 @@ const Canvas: React.FC = () => {
           y: screenCompPos.y + pin.position.y,
         };
         const distance = Math.sqrt(
-          Math.pow(screenPos.x - pinScreenPos.x, 2) + 
+          Math.pow(screenPos.x - pinScreenPos.x, 2) +
           Math.pow(screenPos.y - pinScreenPos.y, 2)
         );
         if (distance <= 10) { // Pin click radius
@@ -137,7 +137,7 @@ const Canvas: React.FC = () => {
           const startPin = currentCircuit.components
             .find(c => c.id === wireStart.componentId)
             ?.pins.find(p => p.id === wireStart.pinId);
-          
+
           if (startPin && startPin.isInput !== clickedPin.isInput) {
             endWireDrawing(clickedComponent.id, clickedPin.id);
           } else {
@@ -165,12 +165,12 @@ const Canvas: React.FC = () => {
       if (clickedComponent) {
         const screenCompPos = worldToScreen(clickedComponent.position);
         const dragHandleArea = {
-          x: screenCompPos.x + 4,
+          x: screenCompPos.x - 20, // 16px to the left, plus 4px padding
           y: screenCompPos.y + 4,
           width: 20,
           height: 20
         };
-        
+
         const isDragHandle = (
           screenPos.x >= dragHandleArea.x &&
           screenPos.x <= dragHandleArea.x + dragHandleArea.width &&
@@ -219,7 +219,7 @@ const Canvas: React.FC = () => {
           y: screenCompPos.y + pin.position.y,
         };
         const distance = Math.sqrt(
-          Math.pow(screenPos.x - pinScreenPos.x, 2) + 
+          Math.pow(screenPos.x - pinScreenPos.x, 2) +
           Math.pow(screenPos.y - pinScreenPos.y, 2)
         );
         if (distance <= 12) { // Slightly larger hover radius
@@ -241,7 +241,7 @@ const Canvas: React.FC = () => {
         width: 20,
         height: 20
       };
-      
+
       if (
         screenPos.x >= dragHandleArea.x &&
         screenPos.x <= dragHandleArea.x + dragHandleArea.width &&
@@ -292,7 +292,7 @@ const Canvas: React.FC = () => {
       y: e.clientY - rect.top,
     };
     const worldPos = snapToGrid(screenToWorld(screenPos));
-    
+
     // Add a default component (NAND gate) on double click
     addComponent('NAND', worldPos);
   };
@@ -331,7 +331,7 @@ const Canvas: React.FC = () => {
         x: (window as any).lastMouseX - rect.left,
         y: (window as any).lastMouseY - rect.top,
       };
-      
+
       const startComponent = currentCircuit.components.find(c => c.id === wireStart.componentId);
       if (startComponent) {
         const startPin = startComponent.pins.find(p => p.id === wireStart.pinId);
@@ -340,7 +340,7 @@ const Canvas: React.FC = () => {
             x: startComponent.position.x + startPin.position.x,
             y: startComponent.position.y + startPin.position.y,
           });
-          
+
           // Draw preview wire with better visibility
           ctx.strokeStyle = '#60a5fa';
           ctx.lineWidth = 3;
@@ -350,7 +350,7 @@ const Canvas: React.FC = () => {
           ctx.lineTo(mousePos.x, mousePos.y);
           ctx.stroke();
           ctx.setLineDash([]);
-          
+
           // Draw target circle at mouse position
           ctx.fillStyle = '#60a5fa';
           ctx.beginPath();
@@ -378,8 +378,8 @@ const Canvas: React.FC = () => {
       width={canvasSize.width}
       height={canvasSize.height}
       className={`w-full h-full ${
-        hoveredPin ? 'cursor-pointer' : 
-        hoveredDragHandle ? 'cursor-move' : 
+        hoveredPin ? 'cursor-pointer' :
+        hoveredDragHandle ? 'cursor-move' :
         'cursor-crosshair'
       }`}
       onMouseDown={handleMouseDown}

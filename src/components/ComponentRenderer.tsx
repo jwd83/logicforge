@@ -10,23 +10,23 @@ class ComponentRenderer {
     isDragHandleHovered: boolean = false
   ) {
     const screenPos = worldToScreen(component.position);
-    
+
     // Draw component body with rounded corners
     ctx.fillStyle = isSelected ? '#4a5568' : isHovered ? '#3a3a3a' : '#2d2d2d';
     ctx.strokeStyle = isSelected ? '#60a5fa' : isHovered ? '#90cdf4' : '#4a5568';
     ctx.lineWidth = isSelected ? 2 : 1;
-    
+
     // Draw rounded rectangle
     this.drawRoundedRect(ctx, screenPos.x, screenPos.y, component.width, component.height, 8);
     ctx.fill();
     ctx.stroke();
-    
-    // Draw drag handle in top left
-    this.drawDragHandle(ctx, screenPos.x + 8, screenPos.y + 8, isDragHandleHovered);
-    
+
+  // Draw drag handle 16px to the left of the top left corner
+  this.drawDragHandle(ctx, screenPos.x - 16, screenPos.y + 8, isDragHandleHovered);
+
     // Draw component icon based on type
     this.drawComponentIcon(ctx, component.type, screenPos.x + component.width / 2, screenPos.y + 20);
-    
+
     // Draw component name
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 11px Arial';
@@ -36,13 +36,13 @@ class ComponentRenderer {
       screenPos.x + component.width / 2,
       screenPos.y + component.height - 8
     );
-    
+
     // Draw pins
     component.pins.forEach(pin => {
       this.renderPin(ctx, pin, screenPos);
     });
   }
-  
+
   static renderPin(
     ctx: CanvasRenderingContext2D,
     pin: any,
@@ -52,18 +52,18 @@ class ComponentRenderer {
       x: componentScreenPos.x + pin.position.x,
       y: componentScreenPos.y + pin.position.y,
     };
-    
+
     // Pin circle with better visibility
     ctx.fillStyle = pin.value ? '#00ff00' : '#ff0000';
     ctx.beginPath();
     ctx.arc(pinPos.x, pinPos.y, 6, 0, 2 * Math.PI);
     ctx.fill();
-    
+
     // Pin border
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 2;
     ctx.stroke();
-    
+
     // Pin label with better positioning
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 10px Arial';
@@ -107,7 +107,7 @@ class ComponentRenderer {
     ctx.beginPath();
     ctx.arc(x, y, 8, 0, 2 * Math.PI);
     ctx.fill();
-    
+
     // Draw handle icon
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 10px Arial';
@@ -124,7 +124,7 @@ class ComponentRenderer {
     ctx.fillStyle = '#60a5fa';
     ctx.font = 'bold 16px Arial';
     ctx.textAlign = 'center';
-    
+
     let icon = '';
     switch (type) {
       case 'NAND':
@@ -163,7 +163,7 @@ class ComponentRenderer {
       default:
         icon = '?';
     }
-    
+
     ctx.fillText(icon, x, y);
   }
 }
